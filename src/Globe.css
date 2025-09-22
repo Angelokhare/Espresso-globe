@@ -1,0 +1,104 @@
+/* Globe container */
+.globe-container {
+    position: relative;
+    width: 100%;
+    height: 100vh;
+  }
+  
+  .fixed-logo {
+    position: absolute;  
+    top: 20px;        /* distance from top */
+    left: 20px;       /* distance from left */
+    width: 200px;      /* adjust size */
+    /* height: auto; */
+    display: block;
+    z-index: 0;    /* above canvas */
+  }
+
+  /* Popup */
+  .popup {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: #270903;
+    color: white;
+    padding: 12px 40px;
+    border-radius: 10px;
+    width: 220px;
+    text-align: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-direction: row;
+    z-index: 9999;
+  }
+  
+  .popup-arrow {
+    width: 15px;
+    /* height: 25px; */
+    padding: 6px 6px;
+    border: 2px solid #fcebde;
+    border-radius: 100%;
+    cursor: pointer;
+  }
+  
+  .popup-content {
+    flex: 1;
+    text-align: center;
+    margin: 0 10px;
+  }
+  
+  .popup-main-image {
+    width: 150px;
+    /* height: 60px; */
+    margin-bottom: 10px;
+    border-radius: 10px;
+  }
+  
+  .popup-flag {
+    width: 20px;
+    height: 20px;
+    /* border-radius: 50%; */
+  }
+  
+  .popup-attendees img {
+    width: 20px;
+  }
+  
+  /* Cancel / Close icon */
+.popup-cancel {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+  z-index: 10; /* ensures it stays above other content */
+}
+
+.popup-date {
+  font-size: 14px;
+  color: #9aa7b2;
+}
+
+.date-icon {
+  width: 18px;
+  height: 18px;
+}
+  .country-marker {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    cursor: pointer;
+    background: #fff;
+    z-index: 1 !important;
+  }
+  
+  .country-marker.upcoming {
+    border: 2px solid rgb(81, 255, 214);
+  }
+  
+  .country-marker.past {
+    border: 2px solid orange;
+  }
