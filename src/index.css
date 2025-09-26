@@ -13,7 +13,7 @@ body,
 /* === Loading screen === */
 .loading-container {
   height: 100vh;
-  background-color: #de9e67;
+  background-color: #fc698e;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -42,7 +42,7 @@ body,
   position: fixed;
   bottom: 0;
   width: 100%;
-  background-color: #2a0b04;
+  background-color: #000;
   color: #fff;
   text-align: center;
   font-weight: 600;
@@ -53,6 +53,6 @@ body,
   z-index: 100;
 }
 .footer a {
-  color: #f0e89D;
+  color: #fc698e;
   text-decoration: none;
 }

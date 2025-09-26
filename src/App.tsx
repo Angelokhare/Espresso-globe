@@ -23,7 +23,7 @@ const App: React.FC = () => {
       style={{
         width: "100vw",
         height: "100vh",
-        background: "#fcebde",
+        background: "#fff",
         display: "flex",
         flexDirection: "column",
       }}
@@ -44,7 +44,7 @@ const App: React.FC = () => {
         //   fontSize: "14px",
         // }}
       >
-        Caffeinated with 🤎 by{" "}
+        Innovated with 🤍 by {' '}
         <a
           href="https://x.com/snicholasxiv"
           target="_blank"

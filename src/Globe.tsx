@@ -1,79 +1,133 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, useTexture, Html } from "@react-three/drei";
 import * as THREE from "three";
-import "./Globe.css"; // import the CSS file
+import { generateObject } from "ai";
+import { createFireworks } from "@ai-sdk/fireworks";
+import { z } from "zod";
+import "./Globe.css";
 
-// Convert lat/lng → 3D position on sphere
+// Schemas
+const WeatherInfo = z.object({
+  location: z.string().min(1),
+  current_temp: z.number().optional(),
+  condition: z.string(),
+  humidity: z.number().int().min(0).max(100).optional(),
+  wind_speed: z.number().nonnegative().optional(),
+  sunrise: z.string().optional(),
+  sunset: z.string().optional(),
+  recommendations: z.array(z.string()).optional(),
+});
+
+const WeatherForecast = z.object({
+  date: z.string(),
+  high_temp: z.number(),
+  low_temp: z.number(),
+  condition: z.string(),
+});
+
+const Output = z.object({
+  current_weather: WeatherInfo,
+  forecast: z.array(WeatherForecast).min(1).max(7).optional(),
+  clothing_suggestions: z.array(z.string()).optional(),
+  activity_recommendations: z.array(z.string()).optional(),
+});
+
+// Map condition → icon
+const getConditionIcon = (condition: string) => {
+  switch (condition.toLowerCase()) {
+    case "sunny":
+      return "/icons/weather/sunny.gif";
+    case "cloudy":
+    case "partly cloudy":
+      return "/icons/weather/cloudy.png";
+    case "raining":
+    case "rain":
+      return "/icons/weather/rain.png";
+    case "windy":
+      return "/icons/weather/windy.png";
+    case "snowing":
+    case "snow":
+      return "/icons/weather/snow.png";
+    default:
+      return "/icons/weather/cloud.png"; // fallback
+  }
+};
+
+// Fireworks API call
+async function getWeatherInfo(location: string, preferences = "") {
+  const prompt = `
+You are Weather Assistant AI. Given the user's location and preferences,
+provide current weather including temperature, wind speed, humidity, sunrise, sunset.
+
+Return ONLY valid JSON that matches this shape:
+{
+  "current_weather": {
+    "location": string,
+    "current_temp"?: number,
+    "condition": string,
+    "humidity"?: number,
+    "wind_speed"?: number,
+    "sunrise"?: string,
+    "sunset"?: string,
+    "recommendations"?: string[]
+  },
+  "forecast"?: [
+    {"date": string, "high_temp": number, "low_temp": number, "condition": string}
+  ],
+  "clothing_suggestions"?: string[],
+  "activity_recommendations"?: string[]
+}
+
+Location: ${location}
+Preferences: ${preferences}
+Date: today
+`;
+
+  const fireworksClient = createFireworks({
+    apiKey: import.meta.env.VITE_FIREWORKS_API_KEY as string,
+  });
+
+  try {
+    const result = await generateObject({
+      model: fireworksClient(
+        "accounts/sentientfoundation/models/dobby-unhinged-llama-3-3-70b-new"
+      ),
+      schema: Output,
+      prompt,
+    });
+    return result.object;
+  } catch (error) {
+    console.error("Weather API error:", error);
+    return null;
+  }
+}
+
+// Convert lat/lng → 3D position
 const latLngToVector3 = (lat: number, lng: number, radius: number) => {
   const phi = (90 - lat) * (Math.PI / 180);
   const theta = (lng + 180) * (Math.PI / 180);
-
   const x = -radius * Math.sin(phi) * Math.cos(theta);
   const z = radius * Math.sin(phi) * Math.sin(theta);
   const y = radius * Math.cos(phi);
-
   return new THREE.Vector3(x, y, z);
 };
 
-// Event data
-const events = [
-  { city: "Denver", country: "USA", lat: 23.7392, lng: -102.9903, type: "past", attendees: 120 },
-  { city: "San Francisco", country: "USA", lat: 18.7749, lng: -116.4194, type: "past", attendees: 200 },
-  { city: "New York", country: "USA", lat: 23.7128, lng: -78.006, type: "past", attendees: 300 },
-  { city: "Cannes", country: "France", lat: 28.5528, lng: 2.0174, type: "past", attendees: 80 },
-  { city: "Bangkok", country: "Thailand", lat: -0.7563, lng: 100.5018, type: "past", attendees: 150 },
-  { city: "Brussels", country: "Belgium", lat: 35.8503, lng: 4.3517, type: "past", attendees: 60 },
-  { city: "Berlin", country: "Germany", lat: 37.52, lng: 11.405, type: "past", attendees: 220 },
-  { city: "Seoul", country: "Korea", lat: 18.5665, lng: 128.978, type: "upcoming", attendees: 'TBA' },
-  { city: "Buenos Aires", country: "Argentina", lat: -40.6037, lng: -66.3816, type: "upcoming", attendees: 'TBA' },
-];
-
-// Country flag images
-const countryImages: Record<string, string> = {
-  USA: "/countries/usa.png",
-  France: "/countries/france.png",
-  Thailand: "/countries/thailand.png",
-  Belgium: "/countries/belgium.png",
-  Germany: "/countries/germany.png",
-  Korea: "/countries/korea.png",
-  Argentina: "/countries/argentina.png",
-};
-
-// Popup main images (custom per city)
-const popupImages: Record<string, string> = {
-  Denver: "/popups/denver.AVIF",
-  "San Francisco": "/popups/sanfrancisco.AVIF",
-  "New York": "/popups/newyork.AVIF",
-  Cannes: "/popups/cannes.AVIF",
-  Bangkok: "/popups/bangkok.AVIF",
-  Brussels: "/popups/brussels.AVIF",
-  Berlin: "/popups/berlin.AVIF",
-  Seoul: "/popups/seoul.AVIF",
-  "Buenos Aires": "/popups/buenosaires.AVIF",
-};
-
-const eventLinks: Record<string, string | null> = {
-  Denver: "https://luma.com/o2446knk?locale=en-GB",
-  "San Francisco": "https://luma.com/ethereum-10y-sanfrancisco?locale=en-GB",
-  "New York": "https://luma.com/yb17pn9g?locale=en-GB",
-  Cannes: "https://luma.com/h0lmohx9?locale=en-GB",
-  Bangkok: "https://luma.com/sequencing_day?locale=en-GB",
-  Brussels: "https://luma.com/ud8p6oww?locale=en-GB",
-  Berlin: "https://luma.com/u407uyxp?locale=en-GB",
-  Seoul: "https://luma.com/h9uxi7c1?locale=en-GB",
-  "Buenos Aires": null, // no link available
-  };
-
-
-// Attendees icon
-const attendeesIcon = "/icons/attendees.png";
-
 // Earth component
-// Earth component
-const Earth = ({ onSelect }: { onSelect: (event: any, pos: THREE.Vector3) => void }) => {
-  const earthTexture = useTexture("/map.png");
-  const radius = 2;
+const Earth = ({ searchResult }: { searchResult: any }) => {
+  const earthTexture = useTexture("/land_ocean_ice_cloud_2048.jpg");
+  const [radius, setRadius] = useState<number>(0.8);
+
+  useEffect(() => {
+    const updateRadius = () => {
+      if (window.innerWidth >= 1200) setRadius(1.2);
+      else if (window.innerWidth >= 768) setRadius(1);
+      else setRadius(0.8);
+    };
+    updateRadius();
+    window.addEventListener("resize", updateRadius);
+    return () => window.removeEventListener("resize", updateRadius);
+  }, []);
 
   return (
     <group>
@@ -82,276 +136,277 @@ const Earth = ({ onSelect }: { onSelect: (event: any, pos: THREE.Vector3) => voi
         <meshStandardMaterial map={earthTexture} />
       </mesh>
 
-      {events.map((event, i) => {
-        const pos = latLngToVector3(event.lat, event.lng, radius + 0.05);
-        return (
-          <group key={i} position={pos}>
-            <Html center occlude zIndexRange={[0, 0]}>
+      {searchResult && (
+        <group
+          position={latLngToVector3(
+            searchResult.lat,
+            searchResult.lng,
+            radius + 0.05
+          )}
+        >
+          <Html center occlude zIndexRange={[0, 0]}>
+            <div className="marker-glow">
               <img
-                src={countryImages[event.country]}
-                alt={event.country}
-                className={`country-marker ${event.type === "upcoming" ? "upcoming" : "past"}`}
-                style={{ cursor: "pointer", pointerEvents: "auto" }}
-                onClick={(e) => {
-                  e.stopPropagation(); // prevent 3D click propagation
-                  onSelect(event, pos); // show popup
-                }}
+                src={`https://flagcdn.com/w40/${searchResult.countryCode.toLowerCase()}.png`}
+                alt={searchResult.country}
               />
-            </Html>
-          </group>
-        );
-      })}
+            </div>
+          </Html>
+        </group>
+      )}
     </group>
   );
 };
 
-// Popup component
-const Popup = ({
-  event,
-  onPrev,
-  onNext,
-  onClose,
-}: {
-  event: any;
-  onPrev: () => void;
-  onNext: () => void;
-  onClose: () => void;
-}) => {
-  if (!event) return null;
-
-  // Add a date for each event (example dates)
-  const eventDates: Record<string, string> = {
-    Denver: "March 2024",
-    "San Francisco": "April, 2024",
-    "New York": "May, 2024",
-    Cannes: "June, 2024",
-    Bangkok: "July, 2024",
-    Brussels: "August, 2024",
-    Berlin: "September, 2024",
-    Seoul: "22 September, 2025",
-    "Buenos Aires": "TBA",
-  };
-
-
-  
-  // const attendeesText =
-    event.city === "Seoul" || event.city === "Buenos Aires"
-      ? "TBA"
-      : `${event.attendees} attendees`;
-
-  return (
-    <div className="popup">
-      {/* Cancel / close icon */}
-      <img src="/icons/cancel.png" alt="Close" className="popup-cancel" onClick={onClose} />
-
-      <img src="/icons/left.png" alt="Previous" className="popup-arrow" onClick={onPrev} />
-
-      <div className="popup-content">
-  <img src={popupImages[event.city]} alt={event.city} className="popup-main-image" />
-  <div style={{ fontSize: "14px", color: "#9aa7b2" }}>{event.type.toUpperCase()}</div>
-
-  {/* City and country together with flag */}
-  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", margin: "5px 0" }}>
-    <span>{`${event.city}, ${event.country}`}</span>
-    <img src={countryImages[event.country]} alt={event.country} className="popup-flag" />
-  </div>
-
-  {/* Attendees */}
-  <div
-    className="popup-attendees"
-    style={{
-      marginTop: "8px",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: "8px",
-    }}
-  >
-    <img src={attendeesIcon} alt="attendees" />
-    <span>
-      {event.city === "Seoul" || event.city === "Buenos Aires"
-        ? "TBA"
-        : `${event.attendees} attendees`}
-    </span>
-  </div>
-
-  {/* Event date with icon */}
-  <div
-    className="popup-date"
-    style={{
-      marginTop: "8px",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: "6px",
-    }}
-  >
-    <img src="/icons/date.png" alt="Date" className="date-icon" />
-    <span>{eventDates[event.city]}</span>
-  </div>
-
-{/* Event link */}
-{eventLinks[event.city] && (
-  <div
-    style={{
-      marginTop: "8px",
-      display: "flex",
-      justifyContent: "center",
-      fontSize: "14px",
-    }}
-  >
-    <a
-      href={eventLinks[event.city]!}
-      target="_blank"
-      rel="noopener noreferrer"
-      style={{ color: "#f0e89D", textDecoration: "underline" }}
-    >
-      Event Details
-    </a>
-  </div>
-)}
-
-</div>
-
-      <img src="/icons/right.png" alt="Next" className="popup-arrow" onClick={onNext} />
-    </div>
-  );
-};
-
+// Globe component
 const Globe: React.FC = () => {
-  const initialIndex = events.findIndex((e) => e.city === "Seoul");
-  const [selectedIndex, setSelectedIndex] = useState(initialIndex >= 0 ? initialIndex : 0);
-  const [showPopup, setShowPopup] = useState(true);
   const [camera, setCamera] = useState<THREE.Camera | null>(null);
-  const [audioStarted, setAudioStarted] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-   const selectedEvent = events[selectedIndex];
-  const selectedPos = latLngToVector3(selectedEvent.lat, selectedEvent.lng, 2.05);
-
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResult, setSearchResult] = useState<any>(null);
+  const [weatherData, setWeatherData] = useState<any>(null);
 
   const animateCameraTo = (targetPos: THREE.Vector3, duration = 1000) => {
     if (!camera) return;
     const startPos = camera.position.clone();
     const startTime = performance.now();
-  
     const animate = (time: number) => {
       const elapsed = time - startTime;
-      const t = Math.min(elapsed / duration, 1); // 0 → 1
-  
+      const t = Math.min(elapsed / duration, 1);
       camera.position.lerpVectors(startPos, targetPos, t);
-      camera.lookAt(latLngToVector3(selectedEvent.lat, selectedEvent.lng, 2.05));
-  
-      if (t < 1) {
-        requestAnimationFrame(animate);
-      }
+      camera.lookAt(targetPos);
+      if (t < 1) requestAnimationFrame(animate);
     };
-  
     requestAnimationFrame(animate);
   };
 
-
-  const goNext = () => {
-    setSelectedIndex((prev) => {
-      const nextIndex = (prev + 1) % events.length;
-      const nextEvent = events[nextIndex];
-      const nextPos = latLngToVector3(nextEvent.lat, nextEvent.lng, 2.05).clone().normalize().multiplyScalar(9);
-      animateCameraTo(nextPos);
-      return nextIndex;
-    });
-  };
-  
-  const goPrev = () => {
-    setSelectedIndex((prev) => {
-      const prevIndex = (prev - 1 + events.length) % events.length;
-      const prevEvent = events[prevIndex];
-      const prevPos = latLngToVector3(prevEvent.lat, prevEvent.lng, 2.05).clone().normalize().multiplyScalar(9);
-      animateCameraTo(prevPos);
-      return prevIndex;
-    });
-  };
-  // const closePopup = () => setShowPopup(false);
-
-
-// Initialize background music
-useEffect(() => {
-  audioRef.current = new Audio("/audio/background.mp3"); // replace with your path
-  audioRef.current.loop = true;
-  audioRef.current.volume = 0.3;
-
-  return () => {
-    audioRef.current?.pause();
-    audioRef.current = null;
-  };
-}, []);
-
-// Function to start audio on first user interaction
-const startAudio = () => {
-  if (audioRef.current && !audioStarted) {
-    audioRef.current.play().catch(() => {
-      console.log("Audio play blocked, user interaction needed");
-    });
-    setAudioStarted(true);
-  }
-};
-
-useEffect(() => {
-  // Listen for first click or touch to start music
-  const handleInteraction = () => startAudio();
-  window.addEventListener("click", handleInteraction, { once: true });
-  window.addEventListener("touchstart", handleInteraction, { once: true });
-
-  return () => {
-    window.removeEventListener("click", handleInteraction);
-    window.removeEventListener("touchstart", handleInteraction);
-  };
-}, [audioStarted]);
-
+  // Geolocation
   useEffect(() => {
-    if (camera && selectedPos) {
-      const direction = selectedPos.clone().normalize().multiplyScalar(9);
-      camera.position.copy(direction);
-      camera.lookAt(selectedPos);
+    if (!navigator.geolocation) {
+      console.warn("Geolocation not supported");
+      return;
     }
-  }, [camera, selectedPos]);
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude } = position.coords;
+        try {
+          const response = await fetch(
+            `https://api.opencagedata.com/geocode/v1/json?q=${latitude}+${longitude}&key=a552448decac431f870b39d4ec51880d`
+          );
+          const data = await response.json();
+          if (data.results && data.results.length > 0) {
+            const place = data.results[0];
+            const { city, town, village, country, country_code } =
+              place.components;
+            const userLocation = {
+              city: city || town || village || "Current Location",
+              country,
+              countryCode: country_code,
+              lat: latitude,
+              lng: longitude,
+            };
+            setSearchResult(userLocation);
+            const weather = await getWeatherInfo(userLocation.city);
+            setWeatherData(weather);
+
+            if (camera) {
+              const target = latLngToVector3(latitude, longitude, 0.8);
+              const newPos = target.clone().normalize().multiplyScalar(4);
+              animateCameraTo(newPos);
+            }
+          }
+        } catch (err) {
+          console.error("Reverse geocoding failed:", err);
+        }
+      },
+      (err) => console.warn("Geolocation error:", err),
+      { enableHighAccuracy: true }
+    );
+  }, [camera]);
+
+  // Search
+  const handleSearch = async () => {
+    if (!searchQuery) return;
+    try {
+      const response = await fetch(
+        `https://api.opencagedata.com/geocode/v1/json?q=${encodeURIComponent(
+          searchQuery
+        )}&key=a552448decac431f870b39d4ec51880d`
+      );
+      const data = await response.json();
+      if (data.results && data.results.length > 0) {
+        const place = data.results[0];
+        const { lat, lng } = place.geometry;
+        const { city, town, village, country, country_code } =
+          place.components;
+        const location = {
+          city: city || town || village,
+          country,
+          countryCode: country_code,
+          lat,
+          lng,
+        };
+        setSearchResult(location);
+        const weather = await getWeatherInfo(location.city);
+        setWeatherData(weather);
+
+        if (camera) {
+          const target = latLngToVector3(lat, lng, 0.8);
+          const newPos = target.clone().normalize().multiplyScalar(4);
+          animateCameraTo(newPos);
+        }
+      } else {
+        alert("Location not found");
+      }
+    } catch (err) {
+      console.error("Search error:", err);
+    }
+  };
+
+  const weatherIcons: Record<string, string> = {
+    temperature: "/icons/thermometer.png",
+    wind: "/icons/wind.png",
+    humidity: "/icons/humidity.png",
+    sunrise: "/icons/sunrise.png",
+    sunset: "/icons/sunset.png",
+  };
 
   return (
-    <div className="globe-container">
-      {/* Fixed top-left logo */}
-  <img src="/logo.png" alt="Logo" className="fixed-logo" />
+    <>
+      <div className="globe-container">
+        <img src="/logo.png" alt="Logo" className="fixed-logo" />
 
-  
-      <Canvas camera={{ position: [0, 0, 4], fov: 50 }} onCreated={({ camera }) => setCamera(camera)}>
-        <ambientLight intensity={0.6} />
-        <directionalLight position={[5, 5, 5]} intensity={1} />
+        <div className="logo-search-wrapper">
+          <div className="search-bar">
+            <img src="/icons/lens.png" alt="Search" className="left-image" />
+            <input
+              type="text"
+              placeholder="Search city or country..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === "Return") {
+                  handleSearch();
+                }
+              }}
+            />
+            <button onClick={handleSearch} className="search-button">
+              Search
+            </button>
+          </div>
+        </div>
 
-        <Earth
-          onSelect={(event) => {
-            const index = events.indexOf(event);
-            if (index >= 0) {
-              setSelectedIndex(index);
-              setShowPopup(true); // show popup on marker click
-            }
-          }}
-        />
+        <Canvas
+          camera={{ position: [0, 0, 4], fov: 50 }}
+          onCreated={({ camera }) => setCamera(camera)}
+        >
+          <ambientLight intensity={4} />
+          <directionalLight position={[5, 5, 5]} intensity={1} />
+          <Earth searchResult={searchResult} />
+          <OrbitControls enableZoom={false} enablePan={false} enableRotate />
+        </Canvas>
+      </div>
 
-        <OrbitControls enableZoom enableRotate enablePan />
-      </Canvas>
-{/* 
-      {showPopup && selectedEvent && (
-        <Popup event={selectedEvent} onPrev={goPrev} onNext={goNext} onClose={closePopup} />
-      )} */}
+      {/* Weather Popup - Moved OUTSIDE globe-container for better mobile compatibility */}
+      {weatherData?.current_weather && searchResult && (
+        <div className="weather-popup">
+          <img
+            src="/icons/cancel.png"
+            alt="Close"
+            className="weather-close-btn"
+            onClick={() => {
+              setWeatherData(null);
+              setSearchResult(null);
+            }}
+          />
+          <h3>
+            Today's Weather in{" "}
+            <span style={{ color: "#fc698e" }}>
+              {searchResult.city ? `${searchResult.city}, ` : ""}
+              {searchResult.country}
+            </span>
+          </h3>
+          <img
+            src={getConditionIcon(weatherData.current_weather.condition)}
+            alt={weatherData.current_weather.condition}
+            className="weather-main-icon"
+          />
+          <span className="weather-label-main">
+            {weatherData.current_weather.condition}
+          </span>
 
-{showPopup && selectedEvent && (
-  <Popup
-    // key={selectedEvent.city + (showPopup ? "-open" : "-closed")} // ✅ unique key forces remount
-    event={selectedEvent}
-    onPrev={goPrev}
-    onNext={goNext}
-    onClose={() => setShowPopup(false)} // Cancel hides popup
-  />
-)}
-    </div>
+          <div className="weather-row">
+            <div className="weather-label">
+              <img
+                src={weatherIcons.temperature}
+                alt="Temperature"
+                className="weather-icon"
+              />
+              <span>Temperature</span>
+            </div>
+            <span className="weather-value">
+              {weatherData.current_weather.current_temp}°C
+            </span>
+          </div>
+
+          <div className="weather-row">
+            <div className="weather-label">
+              <img
+                src={weatherIcons.wind}
+                alt="Wind"
+                className="weather-icon"
+              />
+              <span>Wind</span>
+            </div>
+            <span className="weather-value">
+              {weatherData.current_weather.wind_speed} km/h
+            </span>
+          </div>
+
+          <div className="weather-row">
+            <div className="weather-label">
+              <img
+                src={weatherIcons.humidity}
+                alt="Humidity"
+                className="weather-icon"
+              />
+              <span>Humidity</span>
+            </div>
+            <span className="weather-value">
+              {weatherData.current_weather.humidity}%
+            </span>
+          </div>
+
+          <div className="weather-row">
+            <div className="weather-label">
+              <img
+                src={weatherIcons.sunrise}
+                alt="Sunrise"
+                className="weather-icon"
+              />
+              <span>Sunrise</span>
+            </div>
+            <span className="weather-value">
+              {weatherData.current_weather.sunrise}
+            </span>
+          </div>
+
+          <div className="weather-row">
+            <div className="weather-label">
+              <img
+                src={weatherIcons.sunset}
+                alt="Sunset"
+                className="weather-icon"
+              />
+              <span>Sunset</span>
+            </div>
+            <span className="weather-value">
+              {weatherData.current_weather.sunset}
+            </span>
+          </div>
+        </div>
+      )}
+    </>
   );
 };
 
